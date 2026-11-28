@@ -1,0 +1,173 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 10%27%3E%3Ccircle cx=%275%27 cy=%275%27 r=%274%27 fill=%27%237aa2ff%27/%3E%3C/svg%3E"><meta name="robots" content="noindex,nofollow,noarchive"><title>Live Bot Map</title>
+<link rel="stylesheet" href="common.css">
+<style>
+#map{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#map.drag{cursor:grabbing}
+.link{stroke:#2a3868;stroke-width:1.6;fill:none;opacity:.7}.link.hub{stroke-dasharray:3 7;opacity:.35}.link.dot{stroke-dasharray:7 6;stroke:#ffb454;opacity:.7}
+.link.flow{stroke-dasharray:4 10;animation:dash 2.5s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-28}}
+.node{cursor:pointer}.node circle.core{transition:r .8s ease,opacity .6s,fill .6s}
+.node text{fill:#cfd6f5;font-size:var(--fs,15px);text-anchor:middle;pointer-events:none;paint-order:stroke;stroke:#05070f;stroke-width:4px}
+.node.glow circle.core{filter:drop-shadow(0 0 7px var(--c)) drop-shadow(0 0 16px var(--c))}
+.node.dim circle.core{opacity:.4}.node.dim text{opacity:.55}
+.node.fade{opacity:.12}
+.node .ring{fill:none;stroke:var(--c);stroke-width:2;opacity:0;pointer-events:none}
+.node.pulse .ring{animation:ping 2s ease-out infinite}.node.pulse .ring.r2{animation-delay:1s}
+.node.pulse circle.core{animation:beat 1.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes ping{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(3.2)}}
+@keyframes beat{50%{transform:scale(1.14)}}
+.node .ring{transform-box:fill-box;transform-origin:center}
+.node.flash .ring.r3{animation:flash 1.6s ease-out 1}
+.ring.r3{stroke-width:3}@keyframes flash{0%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(4)}}
+.hub circle{fill:#0a1020;stroke:var(--c);stroke-width:2.5}.hub text{fill:var(--c);font-size:var(--hfs,13px);font-weight:700;text-anchor:middle;pointer-events:none}
+.hub{cursor:pointer}.hub.fade{opacity:.15}
+.hub .halo{fill:var(--c);opacity:.07;stroke:none;animation:halo 5s ease-in-out infinite}@keyframes halo{50%{opacity:.14}}
+#tip{position:fixed;z-index:20;max-width:300px;background:#0b1224f2;border:1px solid #2a3868;border-radius:10px;padding:10px 12px;pointer-events:none;opacity:0;transition:opacity .12s;box-shadow:0 8px 30px #000a}
+#tip.show{opacity:1}#tip h3{margin:0 0 2px;font-size:15px}#tip .cl{font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+#tip p{margin:6px 0;color:#b9c2e6}#tip dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12px}#tip dt{color:var(--mut)}#tip dd{margin:0}
+#ticker{position:fixed;left:0;right:0;bottom:0;height:34px;background:#070b17ee;border-top:1px solid var(--line);overflow:hidden;z-index:10;display:flex;align-items:center}
+#ticker .lbl{flex:none;padding:0 12px;font-size:11px;color:var(--mut);letter-spacing:.1em;text-transform:uppercase;border-right:1px solid var(--line);height:100%;display:flex;align-items:center;background:#070b17}
+#tickwrap{overflow:hidden;flex:1;white-space:nowrap}#tickin{display:inline-block;animation:marq var(--dur,60s) linear infinite}
+#tickin span{margin-right:34px;color:#b9c2e6}#tickin b{color:#fff}#tickin em{font-style:normal;color:var(--mut)}
+@keyframes marq{to{transform:translateX(-50%)}}
+#empty{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);color:var(--mut);display:none}
+.legend{position:fixed;left:14px;bottom:46px;z-index:5}
+.zbtn{position:fixed;right:12px;bottom:48px;z-index:10;display:flex;flex-direction:column;gap:6px}
+</style></head><body>
+<header>
+ <h1>Live Bot Map</h1><span id="badge" class="badge stale"><i></i><span id="btxt">CONNECTING</span></span>
+ <div class="stats">
+  <div class="stat"><b id="s_bots">–</b><span>Bots</span></div>
+  <div class="stat"><b id="s_10">–</b><span>Active 10m</span></div>
+  <div class="stat"><b id="s_24">–</b><span>Active 24h</span></div>
+  <div class="stat"><b id="s_ev">–</b><span>Events 24h</span></div>
+ </div>
+ <div class="ctrls">
+  <input id="q" type="search" placeholder="Search bots…" autocomplete="off">
+  <select id="cf"><option value="">All groups</option></select>
+  <a class="btn on" href="index.html">Map</a><a class="btn" href="list.html">List</a>
+ </div>
+</header>
+<svg id="map" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"><defs>
+ <radialGradient id="bgg" cx="50%" cy="50%" r="70%"><stop offset="0" stop-color="#101a38"/><stop offset="1" stop-color="#05070f"/></radialGradient></defs>
+ <rect id="bgrect" fill="url(#bgg)" x="-2000" y="-2000" width="6000" height="6000"/>
+ <g id="stars"></g><g id="links"></g><g id="hubs"></g><g id="nodes"></g></svg>
+<div class="legend">● pulsing = active &lt;10 min &nbsp; ● glowing = &lt;24 h &nbsp; ● dim = quieter &nbsp; · size = 24h activity</div>
+<div class="zbtn"><button class="btn" id="zin">+</button><button class="btn" id="zout">−</button><button class="btn" id="zfit">⤢</button></div>
+<div id="empty">No bots match.</div><div id="tip"></div>
+<div id="ticker"><div class="lbl">Activity</div><div id="tickwrap"><div id="tickin"></div></div></div>
+<script src="config.js"></script>
+<script>
+(function(){
+const NS="http://www.w3.org/2000/svg",$=id=>document.getElementById(id);
+const svg=$("map"),gL=$("links"),gH=$("hubs"),gN=$("nodes");
+let data=null,P={},prev={},nodes={},hubs={},portrait=false,view={x:0,y:0,w:1600,h:1000},target=null,fed=0,filterQ="",filterC="";
+// portrait (phone) layout: fixed hub positions in a 1000x1720 world
+const PORT={chief:[500,930],ops:[500,470],deals:[500,140],finance:[270,1300],marketing:[730,1300],personal:[270,1650],unassigned:[730,1650]};
+const el=(n,a,p)=>{const e=document.createElementNS(NS,n);for(const k in a||{})e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e};
+function world(){return portrait?{w:1000,h:1840}:{w:1600,h:1000}}
+function hubPos(c){return portrait&&PORT[c.key]?{x:PORT[c.key][0],y:PORT[c.key][1]}:{x:c.x,y:c.y}}
+function ago(ms){if(!ms)return"never";const s=Math.max(0,(Date.now()-ms)/1000);if(s<60)return Math.round(s)+"s ago";if(s<3600)return Math.round(s/60)+" min ago";if(s<86400)return Math.round(s/3600)+" h ago";return Math.round(s/86400)+" d ago"}
+function state(b){if(!b.lastActive)return"dim";const a=Date.now()-b.lastActive;return a<6e5?"pulse":a<864e5?"glow":"dim"}
+function radius(b){return 11+Math.min(15,Math.sqrt(b.events24h||0)*1.45)+(b.lead?3:0)}
+function layout(){ // fixed positions: ring around hub by config order
+  const pos={},byC={};data.bots.forEach(b=>(byC[b.cluster]=byC[b.cluster]||[]).push(b));
+  data.clusters.forEach(c=>{const h=hubPos(c),L=byC[c.key]||[],n=L.length,R=n<=1?88:70+n*12*(portrait?.92:1);
+    L.forEach((b,i)=>{const a=(n===1?Math.PI/2:-Math.PI/2+i*2*Math.PI/n);pos[b.id]={x:h.x+R*Math.cos(a),y:h.y+R*Math.sin(a)}})});
+  return pos}
+function build(){
+  portrait=innerWidth<innerHeight*0.9&&innerWidth<900;
+  gL.innerHTML=gH.innerHTML=gN.innerHTML="";nodes={};hubs={};
+  const W=world();svg.style.setProperty("--x","0");
+  const pos=P=layout(),cl={};data.clusters.forEach(c=>cl[c.key]=c);
+  const hp={};data.clusters.forEach(c=>hp[c.key]=hubPos(c));
+  data.hubLinks.forEach(k=>{if(hp.chief&&hp[k])el("line",{class:"link hub",x1:hp.chief.x,y1:hp.chief.y,x2:hp[k].x,y2:hp[k].y},gL)});
+  data.bots.forEach(b=>{const p=pos[b.id];
+    if(b.reportsTo&&pos[b.reportsTo]){const q=pos[b.reportsTo];el("line",{class:"link flow",x1:q.x,y1:q.y,x2:p.x,y2:p.y},gL)}
+    else{const h=hp[b.cluster];el("line",{class:"link",x1:h.x,y1:h.y,x2:p.x,y2:p.y},gL)}
+    if(b.dottedTo&&pos[b.dottedTo]){const q=pos[b.dottedTo];el("line",{class:"link dot",x1:q.x,y1:q.y,x2:p.x,y2:p.y},gL)}});
+  data.clusters.forEach(c=>{const h=hp[c.key],g=el("g",{class:"hub","data-k":c.key,style:"--c:"+c.color+";--hfs:"+(portrait?15:13)+"px"},gH);
+    el("circle",{class:"halo",cx:h.x,cy:h.y,r:70},g);el("circle",{cx:h.x,cy:h.y,r:44},g);
+    const words=c.name.split(" "),lines=[];let cur="";words.forEach(w=>{if((cur+" "+w).trim().length>11&&cur){lines.push(cur);cur=w}else cur=(cur+" "+w).trim()});lines.push(cur);
+    const t=el("text",{x:h.x,y:h.y-(lines.length-1)*7+4},g);lines.forEach((l,i)=>{const s=el("tspan",{x:h.x,dy:i?14:0},t);s.textContent=l});
+    g.addEventListener("click",()=>{$("cf").value=c.key;applyFilter(true)});hubs[c.key]=g});
+  data.bots.forEach(b=>{const c=cl[b.cluster]||{color:"#888"},p=P[b.id];
+    const g=el("g",{class:"node","data-id":b.id,style:"--c:"+c.color+";--fs:"+(portrait?19:15)+"px"},gN);
+    ["r1","r2","r3"].forEach(r=>el("circle",{class:"ring "+r,cx:p.x,cy:p.y,r:radius(b)},g));
+    el("circle",{class:"core",cx:p.x,cy:p.y,r:radius(b),fill:c.color},g);
+    const t=el("text",{x:p.x,y:p.y+radius(b)+(portrait?22:18)},g);t.textContent=b.name.length>22?b.name.slice(0,21)+"…":b.name;
+    g.addEventListener("pointerenter",e=>{if(e.pointerType!=="touch")tip(b,e)});g.addEventListener("pointermove",e=>{if(e.pointerType!=="touch")moveTip(e)});
+    g.addEventListener("pointerleave",()=>hideTip());
+    g.addEventListener("click",e=>{e.stopPropagation();tip(b,e,true)});
+    nodes[b.id]=g});
+  stars();paint(false);applyFilter(false);if(!target)fit(false)}
+function stars(){const g=$("stars");g.innerHTML="";const W=world();let s=7;const r=()=>(s=(s*16807)%2147483647)/2147483647;
+  for(let i=0;i<140;i++){el("circle",{cx:-200+r()*(W.w+400),cy:-200+r()*(W.h+400),r:.4+r()*1.3,fill:"#9fb4ff",opacity:.12+r()*.4},g)}}
+function paint(animate){
+  data.bots.forEach(b=>{const g=nodes[b.id];if(!g)return;const st=state(b);
+    g.classList.remove("pulse","glow","dim");g.classList.add(st);if(st==="pulse")g.classList.add("glow");
+    const core=g.querySelector(".core");core.setAttribute("r",radius(b));g.querySelectorAll(".ring").forEach(r=>r.setAttribute("r",radius(b)));
+    const pv=prev[b.id];if(animate&&pv&&pv.lastActive!==b.lastActive){g.classList.remove("flash");void g.getBoundingClientRect();g.classList.add("flash")}
+    prev[b.id]={lastActive:b.lastActive}});
+  data.bots.forEach(b=>{if(!prev[b.id])prev[b.id]={lastActive:b.lastActive}})}
+function tip(b,e,sticky){const c=data.clusters.find(c=>c.key===b.cluster)||{};const t=$("tip");
+  t.innerHTML=`<h3>${esc(b.name)}</h3><div class="cl" style="color:${c.color}">${esc(c.name||b.cluster)}</div><p>${esc(b.role)}</p><dl><dt>Last active</dt><dd>${ago(b.lastActive)}</dd><dt>Events 24h</dt><dd>${b.events24h}</dd><dt>Doing now</dt><dd>${esc(b.doing)}</dd></dl>`;
+  t.classList.add("show");moveTip(e)}
+function moveTip(e){const t=$("tip"),w=t.offsetWidth,h=t.offsetHeight;let x=e.clientX+16,y=e.clientY+16;if(x+w>innerWidth-8)x=e.clientX-w-16;if(x<8)x=8;if(y+h>innerHeight-44)y=innerHeight-h-44;if(y<60)y=60;t.style.left=x+"px";t.style.top=y+"px"}
+function hideTip(){$("tip").classList.remove("show")}
+document.addEventListener("click",hideTip);
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+// ---- view / zoom
+function setView(v){view=v;svg.setAttribute("viewBox",`${v.x} ${v.y} ${v.w} ${v.h}`)}
+function animTo(v,anim){target=v;if(anim===false){setView(v);return}if(animTo.raf)return;const step=()=>{const k=.14,t=target;const n={x:view.x+(t.x-view.x)*k,y:view.y+(t.y-view.y)*k,w:view.w+(t.w-view.w)*k,h:view.h+(t.h-view.h)*k};
+  const done=Math.abs(n.x-t.x)+Math.abs(n.y-t.y)+Math.abs(n.w-t.w)<1;setView(done?t:n);animTo.raf=done?0:requestAnimationFrame(step)};animTo.raf=requestAnimationFrame(step)}
+function fitBox(box,pad){const iw=innerWidth,ih=innerHeight,hh=document.querySelector("header").offsetHeight+6,bot=44;
+  const s=Math.min(iw/(box.w+pad*2),(ih-hh-bot)/(box.h+pad*2));const w=iw/s,h=ih/s,cx=box.x+box.w/2,cy=box.y+box.h/2;
+  return{x:cx-w/2,y:cy-(hh+(ih-hh-bot)/2)/s,w,h}}
+function fit(anim){const W=world();animTo(fitBox({x:0,y:0,w:W.w,h:W.h},portrait?10:0),anim)}
+function zoomTo(list){if(!list.length)return fit(true);let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;list.forEach(b=>{const q=P[b.id];x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)});
+  const box={x:x0,y:y0,w:Math.max(x1-x0,260),h:Math.max(y1-y0,200)};if(x1-x0<260)box.x-=(260-(x1-x0))/2;if(y1-y0<200)box.y-=(200-(y1-y0))/2;animTo(fitBox(box,110),true)}
+function applyFilter(zoom){if(!data)return;filterQ=$("q").value.trim().toLowerCase();filterC=$("cf").value;
+  const m=b=>(!filterC||b.cluster===filterC)&&(!filterQ||(b.name+" "+b.role).toLowerCase().includes(filterQ));
+  const hit=data.bots.filter(m),on=filterQ||filterC;
+  data.bots.forEach(b=>nodes[b.id]&&nodes[b.id].classList.toggle("fade",!!on&&!m(b)));
+  Object.keys(hubs).forEach(k=>hubs[k].classList.toggle("fade",!!on&&filterC!==k&&!(filterQ&&hit.some(b=>b.cluster===k))));
+  $("empty").style.display=on&&!hit.length?"block":"none";
+  if(zoom!==false){on?zoomTo(hit):fit(true)}}
+$("q").addEventListener("input",()=>applyFilter(true));$("cf").addEventListener("change",()=>applyFilter(true));
+$("zfit").onclick=()=>{$("q").value="";$("cf").value="";applyFilter(true)};
+function zoomBy(f,cx,cy){const v=target||view;const px=cx==null?v.x+v.w/2:cx,py=cy==null?v.y+v.h/2:cy;const w=v.w*f,h=v.h*f;animTo({x:px-(px-v.x)*f,y:py-(py-v.y)*f,w,h},false)}
+$("zin").onclick=()=>zoomBy(.7);$("zout").onclick=()=>zoomBy(1.4);
+svg.addEventListener("wheel",e=>{e.preventDefault();const r=svg.getBoundingClientRect(),s=Math.min(r.width/view.w,r.height/view.h);const cx=view.x+(e.clientX-r.left-(r.width-view.w*s)/2)/s,cy=view.y+(e.clientY-r.top-(r.height-view.h*s)/2)/s;zoomBy(e.deltaY>0?1.12:.89,cx,cy)},{passive:false});
+const ptrs=new Map();let lastD=0;
+svg.addEventListener("pointerdown",e=>{ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});svg.classList.add("drag");lastD=0});
+svg.addEventListener("pointermove",e=>{const p=ptrs.get(e.pointerId);if(!p)return;const r=svg.getBoundingClientRect(),s=Math.min(r.width/view.w,r.height/view.h);
+  if(ptrs.size===1){if(Math.abs(e.clientX-p.x)+Math.abs(e.clientY-p.y)>2)hideTip();setView({x:view.x-(e.clientX-p.x)/s,y:view.y-(e.clientY-p.y)/s,w:view.w,h:view.h});target=view}
+  p.x=e.clientX;p.y=e.clientY;
+  if(ptrs.size===2){const [a,b]=[...ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y);if(lastD){const cx=view.x+((a.x+b.x)/2-r.left-(r.width-view.w*s)/2)/s,cy=view.y+((a.y+b.y)/2-r.top-(r.height-view.h*s)/2)/s;zoomBy(lastD/d,cx,cy)}lastD=d}});
+const up=e=>{ptrs.delete(e.pointerId);if(!ptrs.size)svg.classList.remove("drag");lastD=0};svg.addEventListener("pointerup",up);svg.addEventListener("pointercancel",up);
+// ---- feed
+function header(){if(!data)return;const s=data.stats;$("s_bots").textContent=s.bots;$("s_10").textContent=s.active10m;$("s_24").textContent=s.active24h;$("s_ev").textContent=s.events24h}
+function badge(){const b=$("badge"),t=$("btxt");if(!fed){b.className="badge stale";t.textContent="CONNECTING";return}
+  const age=(Date.now()-data.generatedAt)/1000,txt=age<90?Math.round(age)+"s":age<5400?Math.round(age/60)+"m":Math.round(age/3600)+"h";
+  if(age<=1080){b.className="badge live";t.textContent="LIVE · feed "+txt+" old"}else if(age<=2100){b.className="badge delayed";t.textContent="DELAYED · feed "+txt+" old"}else{b.className="badge stale";t.textContent="OFFLINE · feed "+txt+" old"}}
+let lastTick="";
+function ticker(){const items=data.ticker||[];const key=items.map(i=>i.id+i.t).join();if(key===lastTick)return;lastTick=key;
+  const h=(items.length?items:[{bot:"Waiting for activity",what:"",t:0}]).map(i=>`<span><b>${esc(i.bot)}</b> ${esc(i.what)} <em>${i.t?ago(i.t):""}</em></span>`).join("");
+  $("tickin").innerHTML=h+h;$("tickin").style.setProperty("--dur",Math.max(40,items.length*5)+"s")}
+function refreshTimes(){if(data){badge();ticker.last=0}}
+async function load(){let j=null;for(const u of [window.FEED_URL,window.FEED_FALLBACK]){if(!u)continue;try{const r=await fetch(u+(u.includes("?")?"&":"?")+"t="+Date.now(),{cache:"no-store"});if(r.ok){j=await r.json();break}}catch(e){}}
+  if(!j)return;const first=!data;
+  if(!first&&j.generatedAt<data.generatedAt)return;
+  const shapeChanged=!data||JSON.stringify(j.bots.map(b=>[b.id,b.cluster,b.reportsTo]))!==JSON.stringify(data.bots.map(b=>[b.id,b.cluster,b.reportsTo]));
+  data=j;fed=Date.now();
+  if(first){const sel=$("cf");j.clusters.forEach(c=>{const o=document.createElement("option");o.value=c.key;o.textContent=c.name;sel.appendChild(o)})}
+  header();ticker();badge();
+  if(shapeChanged)build();else{paint(true);applyFilter(false)}}
+let rt;addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(()=>{if(data){const p=innerWidth<innerHeight*0.9&&innerWidth<900;if(p!==portrait){target=null;build()}else if(!$("q").value&&!$("cf").value)fit(false)}},200)});
+load();setInterval(load,60000);setInterval(()=>{if(data){badge();paint(false);document.querySelectorAll("#tickin em").length&&0}},1000);
+setInterval(()=>{if(data){lastTick="";ticker()}},30000);
+})();
+</script></body></html>

@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 10%27%3E%3Ccircle cx=%275%27 cy=%275%27 r=%274%27 fill=%27%237aa2ff%27/%3E%3C/svg%3E"><meta name="robots" content="noindex,nofollow,noarchive"><title>Live Bot Map – List</title>
+<link rel="stylesheet" href="common.css">
+<style>
+main{padding:110px 14px 50px;max-width:1300px;margin:0 auto}
+@media(max-width:700px){main{padding-top:150px}}
+.grp{margin:0 0 26px}.grp h2{font-size:13px;letter-spacing:.1em;text-transform:uppercase;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.grp h2 i{width:10px;height:10px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}.grp h2 small{color:var(--mut);font-weight:400}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.card{background:#0b1224;border:1px solid var(--line);border-left:3px solid var(--c);border-radius:10px;padding:12px 14px;transition:opacity .4s,box-shadow .4s}
+.card.pulse{box-shadow:0 0 0 1px var(--c),0 0 22px -4px var(--c)}.card.glow{box-shadow:0 0 16px -8px var(--c)}.card.dim{opacity:.6}
+.card h3{margin:0;font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.dot{width:9px;height:9px;border-radius:50%;background:#444;flex:none}.pulse .dot{background:var(--green);animation:blink 1.4s infinite}.glow .dot{background:var(--amber)}
+.card p{color:#b9c2e6;margin:6px 0 8px;font-size:13px}.meta{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut)}.meta b{color:var(--txt);font-weight:600}
+.rep{font-size:11px;color:var(--mut);margin-top:6px}
+#empty{display:none;color:var(--mut)}
+</style></head><body>
+<header>
+ <h1>Live Bot Map</h1><span id="badge" class="badge stale"><i></i><span id="btxt">CONNECTING</span></span>
+ <div class="stats">
+  <div class="stat"><b id="s_bots">–</b><span>Bots</span></div><div class="stat"><b id="s_10">–</b><span>Active 10m</span></div>
+  <div class="stat"><b id="s_24">–</b><span>Active 24h</span></div><div class="stat"><b id="s_ev">–</b><span>Events 24h</span></div>
+ </div>
+ <div class="ctrls"><input id="q" type="search" placeholder="Search bots…" autocomplete="off"><select id="cf"><option value="">All groups</option></select>
+  <a class="btn" href="index.html">Map</a><a class="btn on" href="list.html">List</a></div>
+</header>
+<main><div id="out"></div><div id="empty">No bots match.</div></main>
+<script src="config.js"></script>
+<script>
+(function(){
+const $=id=>document.getElementById(id);let data=null;
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago=ms=>{if(!ms)return"never";const s=Math.max(0,(Date.now()-ms)/1000);if(s<60)return Math.round(s)+"s ago";if(s<3600)return Math.round(s/60)+" min ago";if(s<86400)return Math.round(s/3600)+" h ago";return Math.round(s/86400)+" d ago"};
+const st=b=>{if(!b.lastActive)return"dim";const a=Date.now()-b.lastActive;return a<6e5?"pulse":a<864e5?"glow":"dim"};
+function render(){if(!data)return;const q=$("q").value.trim().toLowerCase(),cf=$("cf").value,names={};data.bots.forEach(b=>names[b.id]=b.name);let html="",n=0;
+ data.clusters.forEach(c=>{if(cf&&cf!==c.key)return;const L=data.bots.filter(b=>b.cluster===c.key&&(!q||(b.name+" "+b.role).toLowerCase().includes(q))).sort((a,b)=>(b.lastActive||0)-(a.lastActive||0));if(!L.length)return;n+=L.length;
+  html+=`<section class="grp" style="--c:${c.color}"><h2><i></i>${esc(c.name)} <small>${L.length}</small></h2><div class="cards">`+L.map(b=>`<div class="card ${st(b)}"><h3>${esc(b.name)}<span class="dot"></span></h3><p>${esc(b.role)}</p><div class="meta"><span>Last active <b>${ago(b.lastActive)}</b></span><span>24h <b>${b.events24h}</b></span><span><b>${esc(b.doing)}</b></span></div>${b.reportsTo?`<div class="rep">Reports to ${esc(names[b.reportsTo]||"")}${b.dottedTo?` · dotted line to ${esc(names[b.dottedTo]||"")}`:""}</div>`:""}</div>`).join("")+`</div></section>`});
+ $("out").innerHTML=html;$("empty").style.display=n?"none":"block"}
+function head(){const s=data.stats;$("s_bots").textContent=s.bots;$("s_10").textContent=s.active10m;$("s_24").textContent=s.active24h;$("s_ev").textContent=s.events24h}
+function badge(){const b=$("badge"),t=$("btxt");if(!data)return;const age=(Date.now()-data.generatedAt)/1000,x=age<90?Math.round(age)+"s":age<5400?Math.round(age/60)+"m":Math.round(age/3600)+"h";
+ if(age<=1080){b.className="badge live";t.textContent="LIVE · feed "+x+" old"}else if(age<=2100){b.className="badge delayed";t.textContent="DELAYED · feed "+x+" old"}else{b.className="badge stale";t.textContent="OFFLINE · feed "+x+" old"}}
+async function load(){let j=null;for(const u of [window.FEED_URL,window.FEED_FALLBACK]){if(!u)continue;try{const r=await fetch(u+(u.includes("?")?"&":"?")+"t="+Date.now(),{cache:"no-store"});if(r.ok){j=await r.json();break}}catch(e){}}
+ if(!j||(data&&j.generatedAt<data.generatedAt))return;const first=!data;data=j;
+ if(first)j.clusters.forEach(c=>{const o=document.createElement("option");o.value=c.key;o.textContent=c.name;$("cf").appendChild(o)});head();badge();render()}
+$("q").oninput=render;$("cf").onchange=render;load();setInterval(load,60000);setInterval(()=>{badge()},1000);setInterval(render,30000);
+})();
+</script></body></html>
